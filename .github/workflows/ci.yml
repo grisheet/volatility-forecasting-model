@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.13.9"
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy src tests scripts
+      - run: uv run --locked pytest -W error
+      - name: Run the synthetic CLI demo
+        run: >
+          uv run --locked volatility ingest
+          --input tests/fixtures/synthetic-prices.csv
+          --source-metadata tests/fixtures/synthetic-source.toml
+          --config tests/fixtures/synthetic-study.toml
+          --output artifacts/synthetic-demo

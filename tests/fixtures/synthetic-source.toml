@@ -1,0 +1,15 @@
+schema_version = 1
+data_kind = "synthetic"
+source = "Repository synthetic fixture"
+source_reference = "tests/fixtures/synthetic-prices.csv"
+terms_reference = "Repository MIT license"
+retrieved_at = 2024-12-03T22:00:00Z
+requested_start = 2024-11-25
+requested_end = 2024-12-03
+currency = "USD"
+price_basis = "unadjusted_close_with_cash_and_splits"
+sha256 = "b754e90974b9af76f80eb5794422f7277f59b7845442300b1e950f3e0906e2b2"
+
+[identifiers]
+DEMO_A = "DEMO_A"
+DEMO_B = "DEMO_B"

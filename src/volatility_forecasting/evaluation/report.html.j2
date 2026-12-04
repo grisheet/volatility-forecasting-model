@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volatility forecasting report</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#182b32;background:#eff3f1;line-height:1.55}
+body{margin:0} main{max-width:1100px;margin:auto;padding:2rem 1.25rem 4rem}
+header{background:#122d2d;color:#f8fbf9;padding:clamp(1.4rem,4vw,3rem);border-radius:18px}
+h1{font-size:clamp(1.85rem,4vw,3.1rem);line-height:1.1;margin:.55rem 0 1rem}
+h2{line-height:1.2;margin-top:0} a{color:#075b53;text-underline-offset:.17em}
+header .label{font-weight:700;color:#a4e4ce} nav{margin:1.35rem 0;display:flex;gap:1rem;flex-wrap:wrap}
+section{background:white;border:1px solid #d5e0dc;border-radius:14px;margin:1rem 0;padding:clamp(1rem,3vw,2rem)}
+.cards{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1.25rem}
+.card{background:#224241;padding:.65rem .9rem;border-radius:9px;min-width:8rem}
+.card strong{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.table-wrap{overflow-x:auto} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.88rem}
+th,td{padding:.6rem;text-align:right;border-bottom:1px solid #e5edeb;white-space:nowrap}
+th{color:#183f3b;background:#edf4f1} th:first-child,td:first-child{text-align:left}
+tr:nth-child(even) td{background:#f7faf9} details{margin:.7rem 0}
+summary{cursor:pointer;font-weight:650;color:#174640} figure{margin:1rem 0}
+img{max-width:100%;height:auto} figcaption,small{color:#475e5a}
+dt{font-weight:650} dd{margin:0 0 .6rem;overflow-wrap:anywhere} footer{color:#475e5a}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="label">{% if summary.data_kind == "synthetic" %}Synthetic demonstration{% else %}Retrospective market research{% endif %}</div>
+  <h1>Volatility forecasting report</h1>
+  <p>Rolling variance, EWMA, and Gaussian GARCH(1,1) evaluated on common forecast origins.</p>
+  <div class="cards">
+    <div class="card"><strong>{{ summary.assets }}</strong>assets</div>
+    <div class="card"><strong>{{ forecast.horizons | join(' · ') }}</strong>session horizons</div>
+    <div class="card"><strong>{{ '{:,}'.format(summary.holdout_matched_origin_horizons) }}</strong>matched holdout asset–origin–horizon rows</div>
+  </div>
+</header>
+<nav aria-label="Report sections">
+  <a href="#scores">Scores</a><a href="#regimes">Regimes and stress</a>
+  <a href="#plots">Loss and calibration</a><a href="#diagnostics">Diagnostics</a>
+  <a href="#files">Reproducibility</a>
+</nav>
+
+{% macro score_table(rows, segments=false) %}
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">Asset</th><th scope="col">Horizon</th>
+    {% if segments %}<th scope="col">Segment</th>{% endif %}
+    <th scope="col">Model</th><th scope="col">Available / eligible</th>
+    <th scope="col">Matched</th><th scope="col">QLIKE</th><th scope="col">MAE (pp)</th>
+    <th scope="col">RMSE (pp)</th><th scope="col">Δ QLIKE</th><th scope="col">95% CI</th>
+    <th scope="col">Spearman ρ</th><th scope="col">Realized / predicted</th></tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+  <tr><td>{{ row.group.symbol }}</td><td>{{ row.group.horizon }}</td>
+    {% if segments %}<td>{{ row.group.segment }}</td>{% endif %}
+    <td>{{ row.model }}</td><td>{{ row.available_with_target }} / {{ row.valid_targets }}</td>
+    <td>{{ row.matched }}</td><td>{{ row.qlike | number }}</td><td>{{ row.mae_pp | number }}</td>
+    <td>{{ row.rmse_pp | number }}</td><td>{{ row.delta_qlike | number }}</td>
+    <td>{% if row.ci_low is not none %}[{{ row.ci_low | number }}, {{ row.ci_high | number }}]{% else %}—{% endif %}</td>
+    <td>{{ row.spearman_rho | number }}</td><td>{{ row.observed_to_predicted_variance | number }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+<section id="scores">
+<h2>Holdout scores</h2>
+<p>The holdout spans {{ forecast.holdout_start }} through {{ forecast.end }}. “Available / eligible” counts a model's forecasts on origins with valid targets. Metrics use the subset where all three models and the target are available. Negative Δ QLIKE favors the challenger over rolling variance. MAE and RMSE are in annualized volatility percentage points.</p>
+{{ score_table(holdout) }}
+<p><small>QLIKE uses annualized variance and a floor of {{ config.variance_floor }} on predicted variance. Confidence intervals use paired losses with Bartlett HAC lags of max({{ config.hac_min_lag }}, horizon − 1) on the exchange-session grid. Intervals are pointwise and approximate. Sparse comparisons may lack intervals. Overlapping windows, changing regimes, and multiple comparisons limit inference.</small></p>
+</section>
+
+<section id="regimes">
+<h2>Regimes and stress windows</h2>
+{% if result.threshold_pct is not none %}
+<p>High volatility means {{ config.benchmark_symbol }}'s trailing {{ config.regime_window }}-session annualized volatility at the origin exceeds {{ result.threshold_pct | number(2) }}%. The threshold is the {{ (100 * config.regime_quantile) | number(0) }}th percentile of {{ result.development_regime_origins }} available development origins. Missing benchmark history produces an unknown regime.</p>
+{% else %}
+<p>The development period supplied no valid benchmark windows. All origins were assigned the unknown regime.</p>
+{% endif %}
+{% if config.stress_windows %}
+<ul>{% for window in config.stress_windows %}<li>{{ window.name }} ({{ window.start }} to {{ window.end }})</li>{% endfor %}</ul>
+<p>Stress windows group forecasts by origin date. Realization windows can extend beyond the event window within the same evaluation period. A window appears in the table when it overlaps the holdout.</p>
+{% endif %}
+<details><summary>Holdout scores by regime and event</summary>{{ score_table(subgroups, true) }}</details>
+</section>
+
+<section id="plots">
+<h2>Rolling loss and calibration</h2>
+<p>Rolling curves show mean QLIKE when at least 80% of the trailing {{ config.rolling_window }} holdout sessions are matched. Each calibration dot compares average predicted variance with average realized variance in a forecast quantile bin. The diagonal marks equality. The ratio in the score table compares overall realized and predicted means. Spearman ρ measures within-asset ranking of realized variance over time.</p>
+{% for chart in charts %}
+<details {% if loop.first %}open{% endif %}>
+  <summary>{{ chart.symbol }}</summary>
+  {% if chart.rolling %}<figure><img src="data:image/png;base64,{{ chart.rolling }}" alt="Rolling holdout QLIKE for {{ chart.symbol }} by forecast horizon"><figcaption>Rolling holdout loss</figcaption></figure>
+  {% else %}<p>Too few matched origins for a rolling curve.</p>{% endif %}
+  {% if chart.calibration %}<figure><img src="data:image/png;base64,{{ chart.calibration }}" alt="Forecast-versus-realized variance by quantile for {{ chart.symbol }}"><figcaption>Descriptive within-holdout calibration</figcaption></figure>
+  {% else %}<p>Calibration requires at least one matched origin.</p>{% endif %}
+</details>
+{% else %}<p>The holdout has no matched origins for charts.</p>
+{% endfor %}
+</section>
+
+<section id="diagnostics">
+<h2>Model fits and data quality</h2>
+<p>Accepted GARCH fits satisfy α + β &lt; 1. Persistence at or above 0.98 indicates slow decay. Lag-one autocorrelations of standardized residuals and their squares describe the fit windows. A median near zero can hide dispersion across refits or dependence at longer lags.</p>
+{% if result.refits %}
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Asset</th><th scope="col">Period</th><th scope="col">Refits</th>
+<th scope="col">Failed</th><th scope="col">Persistence ≥ 0.98</th><th scope="col">Median persistence</th>
+<th scope="col">Median residual ACF₁</th><th scope="col">Median squared residual ACF₁</th></tr></thead>
+<tbody>
+{% for row in result.refits %}
+<tr><td>{{ row.symbol }}</td><td>{{ row.period }}</td><td>{{ row.attempted }}</td><td>{{ row.failed }}</td>
+<td>{{ row.near_boundary }}</td><td>{{ row.median_persistence | number }}</td>
+<td>{{ row.median_residual_acf1 | number }}</td><td>{{ row.median_squared_residual_acf1 | number }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p>No GARCH refits were attempted.</p>{% endif %}
+<p>The data-quality audit covers the source snapshot, including the initial history period. Large moves remain available for evaluation and warrant a corporate-action or source check.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Asset</th><th scope="col">Observed bars</th><th scope="col">Missing sessions</th>
+<th scope="col">Returns lost after gaps</th><th scope="col">Large-return flags</th></tr></thead>
+<tbody>
+{% for symbol, audit in coverage.items() %}
+<tr><td>{{ symbol }}</td><td>{{ audit.observed_bars }}</td><td>{{ audit.missing_sessions | length }}</td>
+<td>{{ audit.returns_after_missing_bar | length }}</td><td>{{ audit.large_return_sessions | length }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+</section>
+
+<section id="files">
+<h2>Reproducibility and limitations</h2>
+<ul>
+<li><a href="scores.csv">Scores and coverage</a></li>
+<li><a href="calibration.csv">Calibration bins</a> and <a href="rolling_loss.csv">rolling losses</a></li>
+<li><a href="garch_refits.csv">Individual GARCH refits</a>, <a href="garch_summary.csv">fit summary</a>, and <a href="data_quality.csv">dated data-quality flags</a></li>
+<li><a href="evaluation.toml">Evaluation settings</a> and <a href="manifest.json">checksummed report manifest</a></li>
+</ul>
+<dl><dt>Forecast manifest SHA-256</dt><dd>{{ run_hash }}</dd>
+<dt>Snapshot manifest SHA-256</dt><dd>{{ snapshot_hash }}</dd></dl>
+{% if summary.data_kind == "synthetic" %}<p>The input prices are generated by a seeded simulation and cannot establish performance on real markets.</p>{% endif %}
+<p>Squared close-to-close returns are noisy volatility proxies. The fixed present-day universe and retrospective data vintages limit generalization. Study results describe forecast errors and do not establish realizable economic gains, hedging value, or risk-model validity.</p>
+</section>
+<footer>Educational research software. No investment advice, lending decisions, or automated trading.</footer>
+</main>
+</body>
+</html>

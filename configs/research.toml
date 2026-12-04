@@ -1,0 +1,35 @@
+[study]
+symbols = ["SPY", "AAPL", "MSFT", "JPM", "XOM"]
+start = 2010-01-01
+end = 2025-12-31
+large_return_threshold = 0.35
+
+[forecast]
+development_start = 2015-01-01
+holdout_start = 2018-01-01
+end = 2025-12-31
+horizons = [1, 5, 21]
+rolling_window = 21
+ewma_decay = 0.94
+ewma_initialization = 21
+garch_window = 1260
+
+[evaluation]
+benchmark_symbol = "SPY"
+regime_window = 21
+regime_quantile = 0.75
+variance_floor = 1e-8
+rolling_window = 60
+hac_min_lag = 5
+inference_min_count = 40
+calibration_bins = 5
+
+[[evaluation.stress_windows]]
+name = "2020 initial COVID-19 drawdown"
+start = 2020-02-19
+end = 2020-04-30
+
+[[evaluation.stress_windows]]
+name = "2022 calendar year"
+start = 2022-01-01
+end = 2022-12-31
